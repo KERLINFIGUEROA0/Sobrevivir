@@ -1,0 +1,110 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum BucketKind {
+  OBLIGATION    // Pagos fijos obligatorios: arriendo, recibos (luz, agua, internet)
+  ESSENTIAL     // Gastos necesarios variables: almuerzo, transporte, mercado
+  SAVINGS       // Ahorro apartado que no se debe tocar
+  DISCRETIONARY // Dinero libre para gastar sin afectar obligaciones ni ahorro
+}
+
+enum TransactionType {
+  INCOME  // Ingreso de dinero al periodo (salario, prima, ingreso extra)
+  EXPENSE // Gasto o pago real imputado a un sobre
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  name         String
+  passwordHash String   @map("password_hash")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  refreshTokens RefreshToken[]
+  periods       BudgetPeriod[]
+  buckets       BudgetBucket[]
+  transactions  Transaction[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model BudgetPeriod {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  name       String
+  startDate  DateTime @map("start_date") @db.Date
+  endDate    DateTime @map("end_date") @db.Date
+  baseIncome BigInt   @default(0) @map("base_income")
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  buckets      BudgetBucket[]
+  transactions Transaction[]
+
+  @@index([userId, isActive])
+  @@map("budget_periods")
+}
+
+model BudgetBucket {
+  id              String     @id @default(uuid()) @db.Uuid
+  userId          String     @map("user_id") @db.Uuid
+  periodId        String     @map("period_id") @db.Uuid
+  name            String
+  kind            BucketKind
+  allocatedAmount BigInt     @default(0) @map("allocated_amount")
+  dueDay          Int?       @map("due_day")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  period       BudgetPeriod  @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@unique([periodId, name])
+  @@index([userId, periodId])
+  @@map("budget_buckets")
+}
+
+model Transaction {
+  id          String          @id @default(uuid()) @db.Uuid
+  userId      String          @map("user_id") @db.Uuid
+  periodId    String          @map("period_id") @db.Uuid
+  bucketId    String?         @map("bucket_id") @db.Uuid
+  type        TransactionType
+  amount      BigInt
+  description String
+  occurredAt  DateTime        @default(now()) @map("occurred_at")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  period BudgetPeriod  @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  bucket BudgetBucket? @relation(fields: [bucketId], references: [id], onDelete: SetNull)
+
+  @@index([userId, periodId, occurredAt])
+  @@index([bucketId])
+  @@map("transactions")
+}
